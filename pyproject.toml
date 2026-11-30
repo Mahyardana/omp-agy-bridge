@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "omp-agy-bridge"
+version = "1.0.0"
+description = "Bidirectional session importer/exporter (CLI + MCP server + Skills) between oh-my-pi (omp) and Google Antigravity CLI (agy)."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+authors = [{ name = "Mahyar" }]
+keywords = [
+    "mcp",
+    "model-context-protocol",
+    "oh-my-pi",
+    "omp",
+    "antigravity",
+    "agy",
+    "coding-agent",
+    "cli",
+    "session-migration",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Utilities",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Mahyardana/omp-agy-bridge"
+Repository = "https://github.com/Mahyardana/omp-agy-bridge"
+Issues = "https://github.com/Mahyardana/omp-agy-bridge/issues"
+
+[project.scripts]
+omp-agy = "omp_agy_bridge.bridge:main"
+omp-agy-mcp = "omp_agy_bridge.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
