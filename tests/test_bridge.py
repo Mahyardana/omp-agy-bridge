@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-contained unit and MCP integration tests for omp-agy-bridge."""
+"""Self-contained unit and MCP integration tests for session-bridge."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from omp_agy_bridge import bridge  # noqa: E402
+from session_bridge import bridge  # noqa: E402
 
 
 class BridgeTestCase(unittest.TestCase):
@@ -260,11 +260,11 @@ class BridgeTestCase(unittest.TestCase):
         env = os.environ.copy()
         env["PI_CODING_AGENT_DIR"] = str(self.omp_agent)
         env["AGY_DATA_DIR"] = str(self.agy_data)
-        env["OMP_AGY_BRIDGE_DATA_DIR"] = str(self.bridge_data)
+        env["SESSION_BRIDGE_DATA_DIR"] = str(self.bridge_data)
         env["PYTHONPATH"] = str(REPO_ROOT / "src")
 
         proc = subprocess.Popen(
-            [sys.executable, "-m", "omp_agy_bridge.mcp_server"],
+            [sys.executable, "-m", "session_bridge.mcp_server"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -284,9 +284,79 @@ class BridgeTestCase(unittest.TestCase):
         resps = [json.loads(line) for line in out.splitlines() if line.strip()]
         self.assertEqual(len(resps), 5)
         self.assertEqual(resps[0]["result"]["serverInfo"]["name"], "session-bridge")
-        self.assertEqual(len(resps[1]["result"]["tools"]), 6)
+        self.assertEqual(len(resps[1]["result"]["tools"]), 11)
         for r in resps[2:]:
             self.assertFalse(r["result"]["isError"], msg=r)
+
+    def test_opencode_v2_roundtrip(self) -> None:
+        # 1. Export OMP -> OpenCode v2 JSON (file_only=True for isolated unit test)
+        res = bridge.export_omp_to_opencode(session_selector=self.omp_id, file_only=True)
+        self.assertEqual(res["status"], "ok")
+        self.assertTrue(Path(res["export_json_path"]).is_file())
+        payload = json.loads(Path(res["export_json_path"]).read_text(encoding="utf-8"))
+        self.assertIn("cost", payload["info"])
+        self.assertIn("tokens", payload["info"])
+        self.assertEqual(payload["info"]["location"]["directory"], str(self.workspace))
+        types = [m["type"] for m in payload["messages"]]
+        self.assertIn("compaction", types)
+        self.assertIn("user", types)
+        self.assertIn("assistant", types)
+        self.assertEqual(types[-1], "idle")
+
+        # 2. Seed a synthetic OpenCode v2 SQLite DB from that payload and round-trip OpenCode -> OMP
+        oc_dir = Path(self.tmp.name) / "opencode_data"
+        oc_dir.mkdir(parents=True, exist_ok=True)
+        oc_db = oc_dir / "opencode.db"
+        orig_oc_dir, orig_oc_db = bridge.OPENCODE_DATA_DIR, bridge.OPENCODE_DB
+        bridge.OPENCODE_DATA_DIR, bridge.OPENCODE_DB = oc_dir, oc_db
+        try:
+            con = sqlite3.connect(oc_db)
+            con.execute(
+                """CREATE TABLE session_v2 (
+                    id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, title TEXT,
+                    directory TEXT, time_created INTEGER, time_updated INTEGER,
+                    idle_outcome TEXT, time_archived INTEGER
+                )"""
+            )
+            con.execute(
+                """CREATE TABLE session_message (
+                    id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER,
+                    time_created INTEGER, time_updated INTEGER, data TEXT
+                )"""
+            )
+            con.execute(
+                """CREATE TABLE session_part (
+                    message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, data TEXT
+                )"""
+            )
+            info = payload["info"]
+            con.execute(
+                "INSERT INTO session_v2 VALUES (?,?,?,?,?,?,?,?,?)",
+                (info["id"], "proj_test", None, info["title"], info["location"]["directory"],
+                 info["time"]["created"], info["time"]["updated"], "succeeded", None),
+            )
+            for seq, m in enumerate(payload["messages"]):
+                con.execute(
+                    "INSERT INTO session_message VALUES (?,?,?,?,?,?,?)",
+                    (m["id"], info["id"], m["type"], seq, m["time"]["created"], m["time"]["created"], json.dumps(m)),
+                )
+            con.commit()
+            con.close()
+
+            oc_list = bridge.list_opencode_sessions()
+            self.assertEqual(len(oc_list), 1)
+            self.assertEqual(oc_list[0].id, info["id"])
+
+            parsed_oc = bridge.parse_opencode_session(oc_list[0], respect_compaction=True)
+            self.assertTrue(parsed_oc.was_compacted)
+            self.assertTrue(any(m.role == "assistant" and m.tool_calls for m in parsed_oc.messages))
+
+            back_omp = bridge.export_opencode_to_omp(session_selector=info["id"], mode="full")
+            self.assertEqual(back_omp["status"], "ok")
+            self.assertTrue(Path(back_omp["omp_session_path"]).is_file())
+            self.assertGreaterEqual(back_omp["messages_written"], 3)
+        finally:
+            bridge.OPENCODE_DATA_DIR, bridge.OPENCODE_DB = orig_oc_dir, orig_oc_db
 
 
 if __name__ == "__main__":

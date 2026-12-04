@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-MCP stdio server for omp-agy-bridge (`session-bridge`).
+MCP stdio server for session-bridge.
 
-Works with both Antigravity CLI (`agy`) and oh-my-pi (`omp`) using pure Python 3
-standard library (zero external dependencies).
+Works with Antigravity CLI (`agy`), oh-my-pi (`omp`), and OpenCode v2 (`opencode`)
+using pure Python 3 standard library (zero external dependencies).
 """
 
 from __future__ import annotations
@@ -23,14 +23,14 @@ except ImportError:
 
 SERVER_INFO = {
     "name": "session-bridge",
-    "version": "1.0.0",
+    "version": "1.1.0",
 }
 
 TOOLS: List[Dict[str, Any]] = [
     {
         "name": "list_sessions",
         "description": (
-            "List saved coding agent sessions from oh-my-pi (omp) and/or Antigravity (agy), "
+            "List saved coding agent sessions from oh-my-pi (omp), Antigravity (agy), and/or OpenCode v2 (opencode), "
             "newest first, with session IDs, titles, workspace paths, timestamps, and sizes."
         ),
         "inputSchema": {
@@ -38,7 +38,7 @@ TOOLS: List[Dict[str, Any]] = [
             "properties": {
                 "source": {
                     "type": "string",
-                    "enum": ["all", "omp", "agy"],
+                    "enum": ["all", "omp", "agy", "opencode"],
                     "default": "all",
                     "description": "Which tool's sessions to list.",
                 },
@@ -230,9 +230,105 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "import_opencode_session",
+        "description": (
+            "Import an OpenCode v2 session into the CURRENT conversation context (ideal inside agy or omp). "
+            "Reads opencode.db (respecting compaction summaries), formats a budget-aware handoff transcript, "
+            "and archives the complete verbatim transcript on disk."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session": {"type": "string", "default": "latest", "description": "OpenCode session ID, prefix, title substring, or 'latest'."},
+                "cwd": {"type": "string", "description": "Optional workspace directory filter."},
+                "max_chars": {"type": "integer", "default": 60000},
+                "include_tools": {"type": "boolean", "default": True},
+                "include_thinking": {"type": "boolean", "default": False},
+                "respect_compaction": {"type": "boolean", "default": True},
+            },
+        },
+    },
+    {
+        "name": "export_omp_to_opencode",
+        "description": (
+            "Convert an oh-my-pi (omp) session into native OpenCode v2 format and import it via `opencode session import` "
+            "so you can immediately resume it with `opencode -s <id>`."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session": {"type": "string", "default": "latest", "description": "OMP session ID, prefix, .jsonl path, title substring, or 'latest'."},
+                "cwd": {"type": "string", "description": "Optional workspace filter for resolving source OMP session."},
+                "target_cwd": {"type": "string", "description": "Optional override for target OpenCode project directory."},
+                "mode": {"type": "string", "enum": ["full", "compact", "conversation"], "default": "full"},
+                "include_thinking": {"type": "boolean", "default": True},
+                "respect_compaction": {"type": "boolean", "default": True},
+                "title": {"type": "string"},
+                "model": {"type": "string", "description": "Optional OpenCode provider/model override."},
+            },
+        },
+    },
+    {
+        "name": "export_agy_to_opencode",
+        "description": (
+            "Convert an Antigravity (agy) conversation into native OpenCode v2 format and import it via `opencode session import`."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session": {"type": "string", "default": "latest", "description": "AGY conversation ID, prefix, title substring, 'current', or 'latest'."},
+                "cwd": {"type": "string"},
+                "target_cwd": {"type": "string"},
+                "mode": {"type": "string", "enum": ["full", "compact", "conversation"], "default": "full"},
+                "include_thinking": {"type": "boolean", "default": True},
+                "title": {"type": "string"},
+                "model": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "export_opencode_to_omp",
+        "description": (
+            "Convert an OpenCode v2 session into a NATIVE resumable oh-my-pi (omp) v3 .jsonl session file "
+            "under ~/.omp/agent/sessions/<encoded-cwd>/ so you can immediately resume it with `omp -r <id>`."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session": {"type": "string", "default": "latest"},
+                "cwd": {"type": "string"},
+                "target_cwd": {"type": "string"},
+                "mode": {"type": "string", "enum": ["full", "compact", "conversation"], "default": "full"},
+                "include_thinking": {"type": "boolean", "default": True},
+                "respect_compaction": {"type": "boolean", "default": True},
+                "title": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "export_opencode_to_agy",
+        "description": (
+            "Export an OpenCode v2 session into Antigravity (agy), saving a full verbatim archive + handoff file "
+            "and optionally creating a saved AGY conversation resumable via `agy -r <id>`."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session": {"type": "string", "default": "latest"},
+                "cwd": {"type": "string"},
+                "max_chars": {"type": "integer", "default": 60000},
+                "include_tools": {"type": "boolean", "default": True},
+                "include_thinking": {"type": "boolean", "default": False},
+                "respect_compaction": {"type": "boolean", "default": True},
+                "create_conversation": {"type": "boolean", "default": True},
+                "model": {"type": "string"},
+            },
+        },
+    },
+    {
         "name": "read_session_turns",
         "description": (
-            "Paginate through any omp or agy session message-by-message (useful for inspecting earlier middle turns "
+            "Paginate through any omp, agy, or opencode session message-by-message (useful for inspecting earlier middle turns "
             "of very large sessions without overwhelming context)."
         ),
         "inputSchema": {
@@ -241,8 +337,8 @@ TOOLS: List[Dict[str, Any]] = [
             "properties": {
                 "source": {
                     "type": "string",
-                    "enum": ["omp", "agy"],
-                    "description": "Session source ('omp' or 'agy').",
+                    "enum": ["omp", "agy", "opencode"],
+                    "description": "Session source ('omp', 'agy', or 'opencode').",
                 },
                 "session": {
                     "type": "string",
@@ -292,6 +388,8 @@ def handle_tool_call(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             items.extend(bridge.list_omp_sessions(cwd=cwd, query=query, limit=limit))
         if source in ("all", "agy"):
             items.extend(bridge.list_agy_sessions(cwd=cwd, query=query, limit=limit))
+        if source in ("all", "opencode"):
+            items.extend(bridge.list_opencode_sessions(cwd=cwd, query=query, limit=limit))
         items.sort(key=lambda s: s.updated_at, reverse=True)
         items = items[:limit]
         return {
@@ -355,6 +453,86 @@ def handle_tool_call(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             include_thinking=bool(args.get("include_thinking", False)),
             create_conversation=bool(args.get("create_conversation", True)),
             model=args.get("model"),
+        )
+        return {
+            "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}],
+            "isError": False,
+        }
+
+    if name == "import_opencode_session":
+        sinfo = bridge.resolve_session("opencode", args.get("session", "latest"), cwd=args.get("cwd"))
+        parsed = bridge.parse_opencode_session(
+            sinfo,
+            respect_compaction=bool(args.get("respect_compaction", True)),
+        )
+        handoff, archive_path = bridge.format_session_handoff(
+            parsed,
+            max_chars=int(args.get("max_chars", 60000)),
+            include_tools=bool(args.get("include_tools", True)),
+            include_thinking=bool(args.get("include_thinking", False)),
+            for_new_conversation=False,
+        )
+        return {
+            "content": [{"type": "text", "text": handoff}],
+            "isError": False,
+        }
+
+    if name == "export_omp_to_opencode":
+        res = bridge.export_omp_to_opencode(
+            session_selector=args.get("session", "latest"),
+            cwd=args.get("cwd"),
+            target_cwd=args.get("target_cwd"),
+            mode=args.get("mode", "full"),
+            include_thinking=bool(args.get("include_thinking", True)),
+            respect_compaction=bool(args.get("respect_compaction", True)),
+            title_override=args.get("title"),
+            opencode_model=args.get("model"),
+        )
+        return {
+            "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}],
+            "isError": False,
+        }
+
+    if name == "export_agy_to_opencode":
+        res = bridge.export_agy_to_opencode(
+            session_selector=args.get("session", "latest"),
+            cwd=args.get("cwd"),
+            target_cwd=args.get("target_cwd"),
+            mode=args.get("mode", "full"),
+            include_thinking=bool(args.get("include_thinking", True)),
+            title_override=args.get("title"),
+            opencode_model=args.get("model"),
+        )
+        return {
+            "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}],
+            "isError": False,
+        }
+
+    if name == "export_opencode_to_omp":
+        res = bridge.export_opencode_to_omp(
+            session_selector=args.get("session", "latest"),
+            cwd=args.get("cwd"),
+            target_cwd=args.get("target_cwd"),
+            mode=args.get("mode", "full"),
+            include_thinking=bool(args.get("include_thinking", True)),
+            respect_compaction=bool(args.get("respect_compaction", True)),
+            title_override=args.get("title"),
+        )
+        return {
+            "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}],
+            "isError": False,
+        }
+
+    if name == "export_opencode_to_agy":
+        res = bridge.export_opencode_to_agy(
+            session_selector=args.get("session", "latest"),
+            cwd=args.get("cwd"),
+            max_chars=int(args.get("max_chars", 60000)),
+            include_tools=bool(args.get("include_tools", True)),
+            include_thinking=bool(args.get("include_thinking", False)),
+            create_conversation=bool(args.get("create_conversation", True)),
+            model=args.get("model"),
+            respect_compaction=bool(args.get("respect_compaction", True)),
         )
         return {
             "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}],
