@@ -1895,7 +1895,7 @@ def build_opencode_v2_payload(
                         "type": "tool",
                         "id": tc.id,
                         "name": t_name,
-                        "executed": True,
+                        "executed": False,
                         "state": {
                             "status": "completed",
                             "input": t_args if isinstance(t_args, dict) else {"value": t_args},

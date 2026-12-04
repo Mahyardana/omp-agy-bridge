@@ -302,6 +302,12 @@ class BridgeTestCase(unittest.TestCase):
         self.assertIn("user", types)
         self.assertIn("assistant", types)
         self.assertEqual(types[-1], "idle")
+        # Ensure local tool parts are NOT marked executed=True (providerExecuted breaks OpenAI Chat)
+        for m in payload["messages"]:
+            if m["type"] == "assistant":
+                for part in m.get("content") or []:
+                    if part.get("type") == "tool":
+                        self.assertFalse(part.get("executed", False))
 
         # 2. Seed a synthetic OpenCode v2 SQLite DB from that payload and round-trip OpenCode -> OMP
         oc_dir = Path(self.tmp.name) / "opencode_data"
